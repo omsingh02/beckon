@@ -8,12 +8,14 @@
 #
 # In order, it: checks the branch, the version numbers and the changelog; pushes main; waits for CI
 # (which builds and tries every package, as the release will); creates a signed tag and pushes it, which starts the Release workflow; waits
-# for that; and then checks that the download links work and that the APK is signed with the same
-# key as the previous release (a different key would stop phones from updating in place).
+# for that, which leaves the release as a draft that nobody can see; signs its SHA256SUMS with the release key
+# (scripts/sign-release.sh, on this computer: the key is not on GitHub) and publishes it; and then checks that the
+# download links work and that the APK is signed with the same key as the previous release (a different key
+# would stop phones from updating in place).
 #
 # Run scripts/bump-version.sh first when the versions are not yet set, and write the changelog.
-# Needs: git (with your signing key), gh (logged in as the owner), curl. Optional: cargo, the
-# Android SDK, apksigner, vercel.
+# Needs: git (with your signing key), gh (logged in as the owner), curl, minisign, and the release key (see
+# docs/code-signing.md). Optional: cargo, the Android SDK, apksigner, vercel.
 set -euo pipefail
 
 say()  { printf '\033[36m==>\033[0m %s\n' "$*"; }
@@ -56,6 +58,13 @@ git fetch origin --tags --quiet
 git merge-base --is-ancestor origin/main HEAD || die "origin/main has commits that you do not have; pull first"
 git rev-parse -q --verify "refs/tags/$tag" > /dev/null && die "the tag $tag already exists here"
 git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null 2>&1 && die "the tag $tag already exists on origin"
+# The key that vouches for the release: found out about now, not after the release has been built.
+release_key_file="${BECKON_RELEASE_KEY:-$HOME/.minisign/beckon-release.key}"
+if grep -q PLACEHOLDER crates/beckon-update/release-key.pub; then
+  die "crates/beckon-update/release-key.pub is still the placeholder: nothing could be signed that Beckon would trust. Make the real key first (docs/code-signing.md)"
+fi
+command -v minisign > /dev/null || die "minisign is needed to sign the release (for example: sudo apt install minisign, or brew install minisign)"
+[ -f "$release_key_file" ] || die "the release key is not at $release_key_file. Put it there, or set BECKON_RELEASE_KEY to where it is (docs/code-signing.md)"
 previous_tag="$(gh release list --repo "$repo" --limit 1 --json tagName --jq '.[0].tagName // empty')"
 say "Releasing $tag of $repo as $login (previous release: ${previous_tag:-none})"
 
@@ -113,7 +122,7 @@ run git tag -s "$tag" -m "Beckon $full"
 run git push origin "$tag"
 
 if [ "$dry" = 1 ]; then
-  say "Dry run finished. After the tag, the script waits for the Release workflow and checks:"
+  say "Dry run finished. After the tag, the script waits for the Release workflow, signs and publishes the draft it leaves, and checks:"
   echo "    the download links, and that the APK is signed with the same key as ${previous_tag:-the previous release}"
   exit 0
 fi
@@ -131,6 +140,14 @@ done
 [ -n "$release_run" ] || die "the Release workflow did not start; look at https://github.com/$repo/actions"
 gh run watch "$release_run" --exit-status || die "the Release workflow failed: https://github.com/$repo/actions/runs/$release_run"
 
+# --- Sign it, which publishes it -----------------------------------------------------------
+# The workflow leaves the release as a draft: nobody can download it, and no copy of Beckon can see it, until the
+# checksums are signed with the release key, which is not on GitHub (see scripts/sign-release.sh).
+say "Signing $tag (it is a draft until you do)"
+sign_args=("$tag" --key "$release_key_file")
+[ "$yes" = 0 ] || sign_args+=(--yes)
+scripts/sign-release.sh "${sign_args[@]}" || die "$tag is built but not published. Fix what is said above, then run: scripts/sign-release.sh $tag"
+
 # --- Check what was published -------------------------------------------------------------
 say "Checking the download links"
 # GitHub's "latest" skips pre-releases, so a pre-release is checked by its own tag.
@@ -145,7 +162,7 @@ check_links() {
               beckon-windows-x86_64-setup.exe beckon-windows-x86_64.exe beckon-macos-universal.dmg \
               beckon-linux-x86_64.tar.gz beckon-linux-x86_64.deb beckon-linux-x86_64.rpm beckon-linux-x86_64.pkg.tar.zst \
               beckon-server-windows-x86_64.exe beckon-server-windows-x86_64.zip \
-              beckon-server-linux-x86_64.tar.gz beckon-server-macos-universal.tar.gz SHA256SUMS; do
+              beckon-server-linux-x86_64.tar.gz beckon-server-macos-universal.tar.gz SHA256SUMS SHA256SUMS.minisig; do
     code="$(curl -s -o /dev/null -w '%{http_code}' -L "$download_base/$name")"
     printf '    %-42s %s\n' "$name" "$code"
     [ "$code" = 200 ] || failed=1

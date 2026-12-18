@@ -59,6 +59,16 @@ jobs:
       - name: Check the third-party license notice is current
         run: scripts/update-licenses.sh --check
 
+      # Every release is signed, offline, with the release key (scripts/sign-release.sh): Beckon's updater and
+      # install.sh install only what that key has signed. While the key in the repository is the placeholder, which
+      # nobody holds, nothing could be signed that they would trust, so stop before building anything.
+      - name: Check that there is a release key
+        run: |
+          if grep -q PLACEHOLDER crates/beckon-update/release-key.pub; then
+            echo "::error::crates/beckon-update/release-key.pub is still the placeholder, so this release could not be signed. Make the real release key first: docs/code-signing.md"
+            exit 1
+          fi
+
       - name: Check that CI passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -201,6 +211,16 @@ jobs:
           gh attestation verify beckon-android.apk --repo ${{ github.repository }}
           ```
 
+          `SHA256SUMS` is itself signed with Beckon's release key, which is kept off GitHub, so that nobody who can
+          change a file on this page can change its checksum to match. To check that with
+          [minisign](https://jedisct1.github.io/minisign/):
+
+          ```
+          EOF
+            echo "minisign -Vm SHA256SUMS -P $(sed -n 2p crates/beckon-update/release-key.pub)"
+            cat <<'EOF'
+          ```
+
           Setup instructions are in the [README](https://github.com/${{ github.repository }}#quick-start).
           EOF
           } >> release-notes.md
@@ -214,4 +234,8 @@ jobs:
           body_path: release-notes.md
           generate_release_notes: true
           prerelease: ${{ contains(env.TAG, '-') }}
+          # A draft: nobody can download it and no copy of Beckon can see it. It becomes the release when its
+          # SHA256SUMS is signed with the release key, which is not on GitHub: scripts/release.sh does that on the
+          # owner's computer (scripts/sign-release.sh), and publishes it.
+          draft: true
           files: release-assets/*
