@@ -11,17 +11,58 @@ Operating systems warn about programs they cannot tie to a known publisher: Wind
 | macOS `Beckon.app` and `.dmg` | Ad hoc only (what an Apple silicon Mac needs to run it at all) | Gatekeeper: *System Settings → Privacy & Security → Open Anyway*. The Accessibility permission usually has to be given again after an update. |
 | Linux tarball | No (Linux has no such gatekeeper) | None |
 | **Every file** | **A build attestation** and a SHA-256 in `SHA256SUMS` | Proves *which workflow run, from which commit,* built the file (see below) |
+| **`SHA256SUMS`** | **A signature by the release key** (`SHA256SUMS.minisig`), made on the owner's computer | The updater and `install.sh` install nothing from a list without it: [The release key](#the-release-key) |
 
 The release notes say, for each of Windows and macOS, whether that build was signed, and show the warning text only when it was not.
 
 ### Checking a download today
 
 ```bash
+minisign -Vm SHA256SUMS -P <the key in crates/beckon-update/release-key.pub, or in the release notes>
 sha256sum -c SHA256SUMS --ignore-missing
 gh attestation verify beckon-windows-x86_64-setup.exe --repo omsingh02/beckon
 ```
 
+The first line checks that the list of checksums is the one the owner signed; the second that the file is on the list. Do them in that order.
+
 `gh attestation verify` checks a signature made by GitHub's own build system (Sigstore) over the file's digest: the file is the one that the `Release` workflow of this repository built, from the tagged commit. It does not make Windows or macOS stop warning; only the steps below do that.
+
+## The release key
+
+Everything above except the signature on `SHA256SUMS` is kept on GitHub, next to the files, so it vouches for them only as far as GitHub can be trusted: whoever can change a file on a release page (the owner's account, or the release workflow) can change its checksum too. The release key is what closes that. It is an ordinary [minisign](https://jedisct1.github.io/minisign/) (Ed25519) key pair:
+
+- the **secret half** stays on the owner's computer (or on a hardware token, or an encrypted drive in a drawer), protected by a password, and is never given to GitHub, not even as an Actions secret: a secret in the workflow is a secret that whoever controls the workflow has;
+- the **public half** is in the program (`crates/beckon-update/release-key.pub`, compiled in) and in the install script (`website/install.sh`, served from the website, not from GitHub), so someone who controls only one of GitHub, the website and a download mirror cannot make either accept a file;
+- the signature is over `SHA256SUMS`, in minisign's plain form (`minisign -S -l`), which `minisign -V`, OpenSSL 3 (the install script, when minisign is not installed) and the program can all check.
+
+A release is therefore made in two halves. The **Release workflow** builds everything and leaves a **draft**, which nobody can download and no copy of Beckon can see. **`scripts/release.sh`** then calls `scripts/sign-release.sh` on your computer, which fetches the draft, checks that every file is listed with the right checksum and (unless told not to) has a build attestation from this repository's workflow, shows you what you are about to vouch for, signs `SHA256SUMS` with the key, checks the signature against the key the program carries, uploads it and publishes the release. An unsigned release that is published anyway (by hand, say) is announced by the updater as "not signed" with a link to the page, and is never installed by it; `install.sh` skips it.
+
+### Making the key, once
+
+The repository starts with a **placeholder** in `release-key.pub`, a key whose secret half nobody has, so that it builds and its tests run. The Release workflow and the release scripts refuse to go on until it is replaced:
+
+```bash
+scripts/new-release-key.sh          # asks for a password; the secret key goes to ~/.minisign/beckon-release.key
+cargo test -p beckon-update         # checks that the program and website/install.sh carry the same key
+git add crates/beckon-update/release-key.pub website/install.sh && git commit
+```
+
+Then **copy the secret key file somewhere else that is off GitHub and off your everyday computer** (a USB stick in a drawer, a password manager's file storage), and keep the password where you will find it again. Losing the key is not a disaster, but it is a nuisance: see below. `scripts/sign-release.sh` takes `--key FILE` (or `BECKON_RELEASE_KEY`) if the key lives somewhere else, such as a mounted drive.
+
+Do this before the first release that contains the change. Copies of Beckon built *before* it have no key and go on checking SHA-256 only; they get the key by installing the first signed release, and every update after that is checked.
+
+### Changing the key
+
+The program accepts a signature by **any** key in `PINNED` (`crates/beckon-update/src/signature.rs`), so a key can be replaced without stranding anyone, in two releases:
+
+1. Make the new key. Add its public file next to the old one and list both in `PINNED`, and put the new key in `website/install.sh` (it has one `RELEASE_KEY`, so install.sh moves with the second release). Release this **signed with the old key**. Copies that update now trust both.
+2. When enough copies have updated, release again **signed with the new key**, with the old one removed from `PINNED` if you want it gone.
+
+If the key is **lost** (no copy, no password), nothing can be signed that existing copies trust: they will announce releases as "not signed" and the people using them have to install the next one by hand (or with `install.sh` once it carries a new key). If it is **stolen**, that is the same as a compromised account for as long as the thief has it, and the fix is the same two releases: rotate with a release signed by a key the thief does not have. That is only possible if you still hold the old one, which is the reason to keep two copies.
+
+### Trying it without the real key
+
+A **development build** (not a release build) can be given a key of its own with `BECKON_DEV_UPDATE_KEY` (a minisign public key's second line) and pointed at a local fake of GitHub with `BECKON_DEV_UPDATE_ORIGIN`, to try the whole update. A release build ignores both, so no setting on someone's computer can make it trust another key.
 
 ## Turning signing on
 
@@ -119,4 +160,4 @@ It builds everything, signs the APK, gives every file a build attestation and a 
 
 ## Updates, and what signing would add
 
-The apps update themselves (see *Updates* in the README), and what protects that is: the program fetches only from this repository's GitHub releases over HTTPS; it installs nothing whose SHA-256 differs from the `SHA256SUMS` published with the release (on Linux the check is repeated by the privileged step, on the copy that is installed); and Android refuses an APK that is not signed with the app's own key. What that cannot cover is a release that is bad when it is *published*: the checksums and the files come from the same place. Code signing closes part of that gap on Windows and macOS (the system checks the publisher's signature when the installer or the app runs, and the updater can insist on it), and a signature over `SHA256SUMS` made with a key that is not kept in GitHub would close the rest. Neither is done yet; both are additive, and the updater needs no change to benefit from the first.
+The apps update themselves (see *Updates* in the README), and what protects that is: the program fetches only from this repository's GitHub releases over HTTPS; it installs nothing from a `SHA256SUMS` that does not carry a signature by the release key (see [The release key](#the-release-key)); it installs nothing whose SHA-256 differs from that list (on Linux the check is repeated by the privileged step, on the copy that is installed); and Android refuses an APK that is not signed with the app's own key. So a release that is bad when it is *published* by someone who has the GitHub account but not the release key is refused by every copy that has the key. What is left is a bad release that the key holder signs. Code signing on Windows and macOS adds the system's own check of the publisher when the installer or the app runs, and the updater can be made to insist on it; that is not done yet, and the updater needs no change to benefit.

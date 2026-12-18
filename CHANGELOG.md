@@ -4,6 +4,11 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Security
+
+- **Desktop updates and `install.sh` now check a signature, not only a checksum.** A release's `SHA256SUMS` is trusted only if it carries a signature by Beckon's release key (`SHA256SUMS.minisig`, made on the owner's computer; the key is not on GitHub). Before, the checksums and the files came from the same release page, so whoever could change one could change the other. A release without a valid signature is announced ("not signed") but never installed by Beckon, and `install.sh` skips or refuses it. The Release workflow now leaves each release as a draft, and `scripts/release.sh` signs it with `scripts/sign-release.sh` and publishes it. **Set up the key before the next release:** `scripts/new-release-key.sh`, then [docs/code-signing.md](docs/code-signing.md#the-release-key). Android is unchanged (Android checks the APK's own signing key).
+- **Linux installer:** `install.sh` now needs `minisign` or OpenSSL 3 to check the signature, and refuses a release it cannot check. It installs only signed releases, so it cannot install the releases made before this one.
+
 ## [2.0.0] - 2026-10-18
 
 The first stable release under the name Beckon (formerly Telepad). It brings a new desktop app and server for Windows, Linux and macOS, and a redesigned Android app.
