@@ -4,7 +4,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-## [2.0.1] - Unreleased
+## [2.0.1] - 2026-12-19
 
 A security release. It fixes how the Android app handles a pairing link opened from outside the app, makes updates and the Linux installer check a signature, and updates the libraries that had published advisories. **To update:** open Beckon on the PC and on the phone. Each offers 2.0.1 itself (the tray menu, the page, and **Settings → About** on the phone). Settings and paired phones are kept. What is sent between the phone and the PC has not changed, so a 2.0.0 phone and a 2.0.1 PC work together, whichever you update first.
 
