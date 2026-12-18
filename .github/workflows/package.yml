@@ -292,7 +292,7 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxcb-shape0-dev libxcb-xfixes0-dev desktop-file-utils
+          sudo apt-get install -y libxcb-shape0-dev libxcb-xfixes0-dev desktop-file-utils minisign
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
