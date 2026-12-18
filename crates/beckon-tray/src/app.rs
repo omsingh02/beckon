@@ -16,6 +16,7 @@ use beckon_server::pairing::DEFAULT_INVITATION_TTL;
 use beckon_server::{Invite, ServerHandle};
 use beckon_update::net::{Github, Http};
 use beckon_update::release::Source;
+use beckon_update::signature::Trust;
 use beckon_update::system::{self, Commands as RunCommands, System};
 use beckon_update::updater::{Config as UpdateConfig, State as UpdateState, Updater};
 use beckon_update::version::Version;
@@ -578,6 +579,7 @@ fn make_updater(
             .parse::<Version>()
             .unwrap_or_else(|_| "0.0.0".parse().expect("0.0.0 is a version")),
         source,
+        trust: update_trust(),
         folder,
         autostart: Arc::new(autostart::is_enabled),
         on_restart: Arc::new(move || {
@@ -604,6 +606,32 @@ fn development_source(user_agent: &str) -> Option<(Source, Arc<dyn Http>)> {
 #[cfg(not(debug_assertions))]
 fn development_source(_user_agent: &str) -> Option<(Source, Arc<dyn Http>)> {
     None
+}
+
+/// Whose signature on a release is enough to install it: Beckon's release key, which the program carries. A
+/// development build that looks for releases on this computer can be told the public key those were signed with
+/// (`BECKON_DEV_UPDATE_KEY`, a minisign public key file's second line); a release build has no such way, so no
+/// setting can make it trust another key.
+#[cfg(debug_assertions)]
+fn update_trust() -> Trust {
+    match std::env::var("BECKON_DEV_UPDATE_KEY") {
+        Ok(key) => match Trust::only(&key) {
+            Some(trust) => {
+                warn!("development build: trusting the key in BECKON_DEV_UPDATE_KEY for updates");
+                trust
+            }
+            None => {
+                warn!("BECKON_DEV_UPDATE_KEY is not a minisign public key; no update will be installed");
+                Trust::none()
+            }
+        },
+        Err(_) => Trust::release(),
+    }
+}
+
+#[cfg(not(debug_assertions))]
+fn update_trust() -> Trust {
+    Trust::release()
 }
 
 /// `beckon --check-update`: looks, says what it found, and exits. It installs nothing.

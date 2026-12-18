@@ -287,8 +287,10 @@ dependencies = [
 name = "beckon-update"
 version = "2.0.0"
 dependencies = [
+ "base64",
  "beckon-protocol",
  "libc",
+ "ring",
  "serde",
  "serde_json",
  "sha2 0.11.0",

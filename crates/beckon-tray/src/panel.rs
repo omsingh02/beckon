@@ -1068,6 +1068,7 @@ mod tests {
             install: installable.then(|| beckon_update::fetch::Install {
                 asset: asset("beckon.deb"),
                 sums: asset("SHA256SUMS"),
+                signature: asset("SHA256SUMS.minisig"),
             }),
             by_hand: (!installable).then(|| "Homebrew installed Beckon.".to_owned()),
         }

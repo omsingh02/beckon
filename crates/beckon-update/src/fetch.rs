@@ -3,6 +3,7 @@
 use crate::kind::Kind;
 use crate::net::{Http, NetError};
 use crate::release::{self, Asset, Release, Source};
+use crate::signature::{SignatureError, Trust};
 use crate::sums::{self, Sums};
 use crate::version::Version;
 use std::fs::File;
@@ -12,6 +13,8 @@ use std::path::{Path, PathBuf};
 /// GitHub's list of releases is a few tens of kilobytes; this is only a stop for a runaway answer.
 const LIST_LIMIT: u64 = 4 * 1024 * 1024;
 const SUMS_LIMIT: u64 = 256 * 1024;
+/// A signature file is about three hundred bytes.
+const SIGNATURE_LIMIT: u64 = 4 * 1024;
 /// The largest file that is ever fetched: the biggest download is under ten megabytes, and this is far above it
 /// and far below a full disk.
 const FILE_LIMIT: u64 = 400 * 1024 * 1024;
@@ -25,6 +28,10 @@ pub enum Error {
     NotAList,
     #[error("The release has no checksum for {0}, so it was not trusted.")]
     NoChecksum(String),
+    #[error("This release's checksums are not signed with Beckon's release key, so Beckon will not install it. You can still download it from the release page, if you trust it.")]
+    NotSigned,
+    #[error("The signature on this release's checksums is not Beckon's ({0}), so Beckon will not install it. You can still download it from the release page, if you trust it.")]
+    BadSignature(SignatureError),
     #[error("{0} did not match its published checksum, so it was thrown away. Try again; if it happens again, download it from the release page.")]
     ChecksumMismatch(String),
     #[error("Beckon could not save the download: {0}")]
@@ -49,17 +56,29 @@ pub struct Available {
     pub by_hand: Option<String>,
 }
 
-/// The file to fetch, and the list of checksums that vouches for it.
+/// The file to fetch, the list of checksums that vouches for it, and the signature that vouches for the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Install {
     pub asset: Asset,
     pub sums: Asset,
+    pub signature: Asset,
+}
+
+/// What a release has for this computer.
+enum Found {
+    Install(Install),
+    /// No file for this kind of computer, or no list to say so.
+    NoFile,
+    /// A file, but nothing that vouches for it: why not.
+    Untrusted(Error),
 }
 
 /// Asks `source` for the releases and says whether one is newer than `current`, and whether this copy can install it.
+/// What is installed has to be vouched for by a list that one of the `trust`ed keys signed.
 pub fn check(
     http: &dyn Http,
     source: &Source,
+    trust: &Trust,
     current: &Version,
     kind: &Kind,
 ) -> Result<Outcome, Error> {
@@ -70,12 +89,14 @@ pub fn check(
     };
     let (install, by_hand) = match kind {
         Kind::Unsupported(why) => (None, Some(why.clone())),
-        kind => match install_for(http, source, release, kind)? {
-            Some(install) => (Some(install), None),
-            None => (
+        kind => match install_for(http, source, trust, release, kind)? {
+            Found::Install(install) => (Some(install), None),
+            Found::NoFile => (
                 None,
                 Some("This release does not have a file for this computer yet.".to_owned()),
             ),
+            // Still worth telling the person that there is a newer Beckon, and where to get it by hand.
+            Found::Untrusted(why) => (None, Some(why.to_string())),
         },
     };
     Ok(Outcome::Available(Box::new(Available {
@@ -86,29 +107,54 @@ pub fn check(
 }
 
 /// The file that installs `release` on this kind of computer, if the release's own checksum list says it has
-/// one: the list is what vouches for a file, so a file it does not name is not one to install.
+/// one and a key that is trusted signed that list: the list is what vouches for a file, and the signature is
+/// what vouches for the list, so neither a file the list does not name nor a list nobody trusted is one to
+/// install from.
 fn install_for(
     http: &dyn Http,
     source: &Source,
+    trust: &Trust,
     release: &Release,
     kind: &Kind,
-) -> Result<Option<Install>, Error> {
+) -> Result<Found, Error> {
     let Some(asset) = kind
         .asset_name(&release.version.to_string())
         .and_then(|name| release.asset(&name, source))
     else {
-        return Ok(None);
+        return Ok(Found::NoFile);
     };
     let sums = release.sums(source);
     let listed = match http.get_text(&sums.url, SUMS_LIMIT) {
         Ok(text) => text,
         // A release whose files are not up yet, or that has no checksums: nothing to install from.
-        Err(NetError::Status(404)) => return Ok(None),
+        Err(NetError::Status(404)) => return Ok(Found::NoFile),
         Err(error) => return Err(error.into()),
     };
-    Ok(Sums::parse(&listed)
-        .get(&asset.name)
-        .map(|_| Install { asset, sums }))
+    if Sums::parse(&listed).get(&asset.name).is_none() {
+        return Ok(Found::NoFile);
+    }
+    let signature = release.signature(source);
+    match verified(http, trust, &listed, &signature) {
+        Ok(()) => Ok(Found::Install(Install {
+            asset,
+            sums,
+            signature,
+        })),
+        Err(why @ (Error::NotSigned | Error::BadSignature(_))) => Ok(Found::Untrusted(why)),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether `signature`, as it is published, is a trusted key's signature of exactly `listed`.
+fn verified(http: &dyn Http, trust: &Trust, listed: &str, signature: &Asset) -> Result<(), Error> {
+    let text = match http.get_text(&signature.url, SIGNATURE_LIMIT) {
+        Ok(text) => text,
+        Err(NetError::Status(404)) => return Err(Error::NotSigned),
+        Err(error) => return Err(error.into()),
+    };
+    trust
+        .verify(listed.as_bytes(), &text)
+        .map_err(Error::BadSignature)
 }
 
 /// A file that has been downloaded and matches its published checksum.
@@ -119,15 +165,19 @@ pub struct Downloaded {
     pub sha256: String,
 }
 
-/// Downloads `install.asset` into `dir` and checks it against the release's `SHA256SUMS`. A file that does not
-/// match is deleted and is not returned. `dir` must exist, and should be the person's alone.
+/// Downloads `install.asset` into `dir` and checks it against the release's `SHA256SUMS`, which is itself checked
+/// against its signature first. A file that does not match is deleted and is not returned. `dir` must exist, and
+/// should be the person's alone.
 pub fn download(
     http: &dyn Http,
+    trust: &Trust,
     install: &Install,
     dir: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<Downloaded, Error> {
+    // The list is fetched again here, not carried over from the look: what is used is what is checked now.
     let listed = http.get_text(&install.sums.url, SUMS_LIMIT)?;
+    verified(http, trust, &listed, &install.signature)?;
     let expected = Sums::parse(&listed)
         .get(&install.asset.name)
         .ok_or_else(|| Error::NoChecksum(install.asset.name.clone()))?;
@@ -180,6 +230,7 @@ mod tests {
     use super::*;
     use crate::kind::PackageFormat;
     use crate::net::fake::FakeHttp;
+    use crate::signature::testing::Signer;
 
     const LIST: &str = "https://feed.example/releases.atom";
     const BASE: &str = "https://github.com/omsingh02/beckon/releases/download";
@@ -196,7 +247,21 @@ mod tests {
         text.parse().unwrap()
     }
 
-    /// A network with a feed of these tags, and the checksum list of `tag` naming these files.
+    /// Beckon's release key, as far as these tests are concerned.
+    fn signer() -> Signer {
+        Signer::new(1)
+    }
+
+    fn trust() -> Trust {
+        signer().trust()
+    }
+
+    fn without(http: FakeHttp, url: &str) -> FakeHttp {
+        http.files.lock().unwrap().remove(url);
+        http
+    }
+
+    /// A network with a feed of these tags, and the signed checksum list of `tag` naming these files.
     fn network(tags: &[&str], tag: &str, files: Option<&[&str]>) -> FakeHttp {
         let http = FakeHttp::default().with(LIST, release::feed_of(tags));
         match files {
@@ -205,7 +270,11 @@ mod tests {
                     .iter()
                     .map(|name| format!("{}  {name}\n", "0".repeat(64)))
                     .collect();
-                http.with(&format!("{BASE}/{tag}/SHA256SUMS"), sums)
+                http.with(
+                    &format!("{BASE}/{tag}/SHA256SUMS.minisig"),
+                    signer().sign(&sums),
+                )
+                .with(&format!("{BASE}/{tag}/SHA256SUMS"), sums)
             }
             None => http, // no SHA256SUMS: it answers 404
         }
@@ -226,7 +295,7 @@ mod tests {
             ]),
         );
         let Outcome::Available(found) =
-            check(&http, &source(), &v("2.0.0-alpha.3"), &deb()).unwrap()
+            check(&http, &source(), &trust(), &v("2.0.0-alpha.3"), &deb()).unwrap()
         else {
             panic!("there is an update");
         };
@@ -240,6 +309,10 @@ mod tests {
             install.sums.url,
             format!("{BASE}/v2.0.0-alpha.4/SHA256SUMS")
         );
+        assert_eq!(
+            install.signature.url,
+            format!("{BASE}/v2.0.0-alpha.4/SHA256SUMS.minisig")
+        );
         assert_eq!(found.by_hand, None);
     }
 
@@ -247,11 +320,11 @@ mod tests {
     fn nothing_newer_means_up_to_date_and_nothing_else_is_fetched() {
         let http = network(&["v2.0.0-alpha.3"], "v2.0.0-alpha.3", None);
         assert_eq!(
-            check(&http, &source(), &v("2.0.0-alpha.3"), &deb()).unwrap(),
+            check(&http, &source(), &trust(), &v("2.0.0-alpha.3"), &deb()).unwrap(),
             Outcome::UpToDate
         );
         assert_eq!(
-            check(&http, &source(), &v("2.0.0"), &deb()).unwrap(),
+            check(&http, &source(), &trust(), &v("2.0.0"), &deb()).unwrap(),
             Outcome::UpToDate
         );
         assert!(http.asked.lock().unwrap().iter().all(|url| url == LIST));
@@ -262,7 +335,7 @@ mod tests {
         let http = network(&["v2.0.0-alpha.4"], "v2.0.0-alpha.4", None);
         let kind = Kind::Unsupported("Homebrew installed Beckon.".into());
         let Outcome::Available(found) =
-            check(&http, &source(), &v("2.0.0-alpha.3"), &kind).unwrap()
+            check(&http, &source(), &trust(), &v("2.0.0-alpha.3"), &kind).unwrap()
         else {
             panic!();
         };
@@ -286,7 +359,7 @@ mod tests {
         let no_sums = network(&["v2.0.0-alpha.4"], "v2.0.0-alpha.4", None);
         for http in [no_file, no_sums] {
             let Outcome::Available(found) =
-                check(&http, &source(), &v("2.0.0-alpha.3"), &deb()).unwrap()
+                check(&http, &source(), &trust(), &v("2.0.0-alpha.3"), &deb()).unwrap()
             else {
                 panic!();
             };
@@ -298,16 +371,94 @@ mod tests {
         }
     }
 
+    const NEW: &str = "v2.0.0-alpha.4";
+    const DEB: &str = "beckon-v2.0.0-alpha.4-linux-x86_64.deb";
+
+    fn sums_url() -> String {
+        format!("{BASE}/{NEW}/SHA256SUMS")
+    }
+
+    fn signature_url() -> String {
+        format!("{BASE}/{NEW}/SHA256SUMS.minisig")
+    }
+
+    /// What `check` says about a release that has a file for this computer but whose signature is as given.
+    fn by_hand_when(http: FakeHttp) -> String {
+        let Outcome::Available(found) =
+            check(&http, &source(), &trust(), &v("2.0.0-alpha.3"), &deb()).unwrap()
+        else {
+            panic!("there is an update");
+        };
+        assert_eq!(found.install, None, "nothing is installed from it");
+        assert!(found
+            .release
+            .page
+            .ends_with(&format!("/releases/tag/{NEW}")));
+        found.by_hand.expect("the person is told why")
+    }
+
+    #[test]
+    fn a_release_that_is_not_signed_is_announced_but_not_installed() {
+        let http = without(network(&[NEW], NEW, Some(&[DEB])), &signature_url());
+        let told = by_hand_when(http);
+        assert!(told.contains("not signed"), "{told}");
+        assert!(told.contains("release page"), "{told}");
+    }
+
+    #[test]
+    fn a_release_signed_by_somebody_else_is_announced_but_not_installed() {
+        let http = network(&[NEW], NEW, Some(&[DEB]));
+        let listed = format!("{}  {DEB}\n", "0".repeat(64));
+        let http = http.with(&signature_url(), Signer::new(2).sign(&listed));
+        let told = by_hand_when(http);
+        assert!(told.contains("not Beckon's"), "{told}");
+        assert!(told.contains("a key that Beckon does not know"), "{told}");
+    }
+
+    #[test]
+    fn a_checksum_list_that_was_changed_after_it_was_signed_is_announced_but_not_installed() {
+        // What somebody with the release page but not the key can do: swap in checksums of their own files.
+        let http = network(&[NEW], NEW, Some(&[DEB]));
+        let forged = format!("{}  {DEB}\n", "1".repeat(64));
+        let http = http.with(&sums_url(), forged);
+        let told = by_hand_when(http);
+        assert!(told.contains("does not match the checksums"), "{told}");
+    }
+
+    #[test]
+    fn a_list_nobody_needs_is_not_asked_to_be_signed() {
+        // A release without a file for this computer says so, whether or not it is signed.
+        let http = without(
+            network(
+                &[NEW],
+                NEW,
+                Some(&["beckon-v2.0.0-alpha.4-linux-x86_64.rpm"]),
+            ),
+            &signature_url(),
+        );
+        assert!(by_hand_when(http).contains("does not have a file for this computer"));
+    }
+
+    #[test]
+    fn a_signature_that_could_not_be_fetched_is_a_failure_not_a_refusal() {
+        let http =
+            network(&[NEW], NEW, Some(&[DEB])).failing(&signature_url(), NetError::Unreachable);
+        assert_eq!(
+            check(&http, &source(), &trust(), &v("2.0.0-alpha.3"), &deb()).unwrap_err(),
+            Error::Net(NetError::Unreachable)
+        );
+    }
+
     #[test]
     fn what_goes_wrong_on_the_way_is_told() {
         let offline = FakeHttp::default().failing(LIST, NetError::Unreachable);
         assert_eq!(
-            check(&offline, &source(), &v("2.0.0"), &deb()).unwrap_err(),
+            check(&offline, &source(), &trust(), &v("2.0.0"), &deb()).unwrap_err(),
             Error::Net(NetError::Unreachable)
         );
         let html = FakeHttp::default().with(LIST, "<html>Service Unavailable</html>");
         assert_eq!(
-            check(&html, &source(), &v("2.0.0"), &deb()).unwrap_err(),
+            check(&html, &source(), &trust(), &v("2.0.0"), &deb()).unwrap_err(),
             Error::NotAList
         );
         // The checksum list failing for a reason other than being absent is a failure, not "no file".
@@ -316,7 +467,7 @@ mod tests {
             NetError::Unreachable,
         );
         assert_eq!(
-            check(&limited, &source(), &v("2.0.0-alpha.3"), &deb()).unwrap_err(),
+            check(&limited, &source(), &trust(), &v("2.0.0-alpha.3"), &deb()).unwrap_err(),
             Error::Net(NetError::Unreachable)
         );
     }
@@ -327,6 +478,11 @@ mod tests {
 
     fn install(sums_url: &str, file_url: &str) -> Install {
         Install {
+            signature: Asset {
+                name: "SHA256SUMS.minisig".into(),
+                size: 300,
+                url: format!("{sums_url}.minisig"),
+            },
             asset: Asset {
                 name: "beckon.deb".into(),
                 size: BODY.len() as u64,
@@ -347,6 +503,15 @@ mod tests {
         dir
     }
 
+    /// A network where `https://s` is the checksum list for BODY, signed, and `https://f` is the file.
+    fn served(file: &[u8]) -> FakeHttp {
+        let sums = sums_for(BODY);
+        FakeHttp::default()
+            .with("https://s.minisig", signer().sign(&sums))
+            .with("https://s", sums)
+            .with("https://f", file)
+    }
+
     fn sums_for(body: &[u8]) -> String {
         format!(
             "{}  beckon.deb\n",
@@ -357,12 +522,11 @@ mod tests {
     #[test]
     fn a_file_that_matches_its_checksum_is_kept() {
         let dir = temp("good");
-        let http = FakeHttp::default()
-            .with("https://s", sums_for(BODY))
-            .with("https://f", BODY);
+        let http = served(BODY);
         let mut seen = 0;
         let got = download(
             &http,
+            &trust(),
             &install("https://s", "https://f"),
             &dir,
             &mut |done, _| seen += done,
@@ -388,12 +552,11 @@ mod tests {
     #[test]
     fn a_file_that_does_not_match_is_deleted_and_never_handed_over() {
         let dir = temp("bad");
-        let run = |served: &[u8]| {
-            let http = FakeHttp::default()
-                .with("https://s", sums_for(BODY))
-                .with("https://f", served);
+        let run = |file: &[u8]| {
+            let http = served(file);
             download(
                 &http,
+                &trust(),
                 &install("https://s", "https://f"),
                 &dir,
                 &mut |_, _| {},
@@ -419,14 +582,14 @@ mod tests {
     #[test]
     fn without_a_checksum_for_the_file_nothing_is_even_downloaded() {
         let dir = temp("nosum");
+        let sums = "0000000000000000000000000000000000000000000000000000000000000000  other.deb\n";
         let http = FakeHttp::default()
-            .with(
-                "https://s",
-                "0000000000000000000000000000000000000000000000000000000000000000  other.deb\n",
-            )
+            .with("https://s.minisig", signer().sign(sums))
+            .with("https://s", sums)
             .with("https://f", BODY);
         let error = download(
             &http,
+            &trust(),
             &install("https://s", "https://f"),
             &dir,
             &mut |_, _| {},
@@ -443,11 +606,10 @@ mod tests {
     #[test]
     fn a_failed_download_leaves_nothing_behind() {
         let dir = temp("fail");
-        let http = FakeHttp::default()
-            .with("https://s", sums_for(BODY))
-            .failing("https://f", NetError::Unreachable);
+        let http = served(BODY).failing("https://f", NetError::Unreachable);
         let error = download(
             &http,
+            &trust(),
             &install("https://s", "https://f"),
             &dir,
             &mut |_, _| {},
@@ -455,6 +617,93 @@ mod tests {
         .unwrap_err();
         assert_eq!(error, Error::Net(NetError::Unreachable));
         assert!(!dir.join("beckon.deb").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ── What is downloaded is only what a signed list vouches for ────
+
+    #[test]
+    fn a_list_that_is_not_signed_or_not_by_the_key_means_the_file_is_never_even_asked_for() {
+        let dir = temp("unsigned");
+        let sums = sums_for(BODY);
+        let cases = [
+            (
+                "no signature",
+                without(served(BODY), "https://s.minisig"),
+                Error::NotSigned,
+            ),
+            (
+                "another key",
+                served(BODY).with("https://s.minisig", Signer::new(2).sign(&sums)),
+                Error::BadSignature(SignatureError::UnknownKey),
+            ),
+            (
+                "a signature of another list",
+                served(BODY).with("https://s.minisig", signer().sign("something else\n")),
+                Error::BadSignature(SignatureError::Invalid),
+            ),
+            (
+                "a signature file that is not one",
+                served(BODY).with("https://s.minisig", "<html>404</html>"),
+                Error::BadSignature(SignatureError::Malformed),
+            ),
+        ];
+        for (what, http, wanted) in cases {
+            let error = download(
+                &http,
+                &trust(),
+                &install("https://s", "https://f"),
+                &dir,
+                &mut |_, _| {},
+            )
+            .unwrap_err();
+            assert_eq!(error, wanted, "{what}");
+            assert!(
+                !http.asked.lock().unwrap().contains(&"https://f".to_owned()),
+                "{what}: the file was never asked for"
+            );
+            assert!(!dir.join("beckon.deb").exists(), "{what}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_list_swapped_for_a_forged_one_between_the_look_and_the_download_is_caught() {
+        // The look found a signed list; by the time of the download the page serves one with the checksum of
+        // a different file. The list is checked again, now, against its signature: it no longer matches.
+        let dir = temp("swapped");
+        let evil = b"not the package that was signed for";
+        let forged = format!(
+            "{}  beckon.deb\n",
+            sums::to_hex(&sums::hash_reader(&evil[..]).unwrap())
+        );
+        let http = served(evil).with("https://s", forged);
+        let error = download(
+            &http,
+            &trust(),
+            &install("https://s", "https://f"),
+            &dir,
+            &mut |_, _| {},
+        )
+        .unwrap_err();
+        assert_eq!(error, Error::BadSignature(SignatureError::Invalid));
+        assert!(!dir.join("beckon.deb").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_signature_that_cannot_be_fetched_is_a_failure_to_try_again() {
+        let dir = temp("sigfail");
+        let http = served(BODY).failing("https://s.minisig", NetError::Unreachable);
+        let error = download(
+            &http,
+            &trust(),
+            &install("https://s", "https://f"),
+            &dir,
+            &mut |_, _| {},
+        )
+        .unwrap_err();
+        assert_eq!(error, Error::Net(NetError::Unreachable));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
