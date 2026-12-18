@@ -208,7 +208,7 @@ impl NoiseResponder {
     ) -> Result<HandshakeOutcome, CryptoError> {
         let builder = Builder::new(NOISE_PATTERN.parse()?);
         let mut hs = builder
-            .local_private_key(&self.static_key)
+            .local_private_key(&self.static_key)?
             .build_responder()?;
 
         let mut payload = vec![0u8; msg1.len()];
@@ -272,8 +272,8 @@ impl NoiseInitiator {
     ) -> Result<(Vec<u8>, snow::HandshakeState), CryptoError> {
         let builder = Builder::new(NOISE_PATTERN.parse()?);
         let mut hs = builder
-            .local_private_key(&self.local_priv)
-            .remote_public_key(&self.remote_pub)
+            .local_private_key(&self.local_priv)?
+            .remote_public_key(&self.remote_pub)?
             .build_initiator()?;
 
         let mut out_msg1 = vec![0u8; NOISE_IK_MSG1_LEN + 16 + payload.len()];
