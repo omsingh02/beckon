@@ -45,7 +45,7 @@ android {
         targetSdk = 35
         // One version for the whole project: the release tag and the server's Cargo version
         // must match it (the release workflow checks). Bump it here, in Cargo.toml and by tagging.
-        versionName = "2.0.0"
+        versionName = "2.0.1"
         // The release workflow passes the whole tag (2.0.0-alpha.4) as BECKON_RELEASE_VERSION, so the app can tell
         // one alpha from the next, which is how it knows whether a newer one exists.
         val releaseVersion = System.getenv("BECKON_RELEASE_VERSION")?.takeIf { it.isNotBlank() }
