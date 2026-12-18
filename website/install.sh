@@ -109,9 +109,9 @@ signed_by_release_key() {
         minisign -V -m "$1" -x "$2" -P "$RELEASE_KEY" > /dev/null 2>&1 || return 1
         return 0
     fi
-    # Without minisign, OpenSSL 3 can do it: Beckon signs in minisign's plain form, which is ordinary Ed25519
+    # Without minisign, OpenSSL 3 or newer (Arch already ships 4) can do it: Beckon signs in minisign's plain form, which is ordinary Ed25519
     # over the file. The key is `Ed`, its id (8 bytes) and the key (32); the signature `Ed`, the id, and 64 bytes.
-    have openssl && openssl version 2> /dev/null | grep -q '^OpenSSL 3' || return 2
+    have openssl && openssl version 2> /dev/null | grep -q -E '^OpenSSL ([3-9]|[1-9][0-9])\.' || return 2   # not LibreSSL
     have od && have tail && have head || return 2
     key="$tmp/release-key.raw"; sig="$tmp/sums-sig.raw"
     printf '%s' "$RELEASE_KEY" | openssl base64 -d -A > "$key" 2> /dev/null || return 1
@@ -246,7 +246,7 @@ checked=0
 signed_by_release_key "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.minisig" || checked=$?
 case "$checked" in
     0) note "the release's checksums are signed with Beckon's release key" ;;
-    2) die "cannot check the release's signature here: install minisign (for example: sudo apt install minisign) or OpenSSL 3, and run this again" ;;
+    2) die "cannot check the release's signature here: install minisign (for example: sudo apt install minisign) or OpenSSL 3 or newer, and run this again" ;;
     *) die "the signature on the release's checksums is not Beckon's: not installing it" ;;
 esac
 
