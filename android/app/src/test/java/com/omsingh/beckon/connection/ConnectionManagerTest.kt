@@ -534,4 +534,75 @@ class ConnectionManagerTest {
         awaitConnected()
         assertNull("the fingerprint sheet is gone", (manager.pairing.value as? PairingUiState.Verify))
     }
+
+    // ── A link opened from outside the app ───────────────────────────
+    //
+    // Anyone can send a beckon://pair link (a web page, a message), so unlike a code scanned off the PC's
+    // own screen it proves nothing. It must never pair a new PC, and must not even contact one.
+
+    @Test
+    fun `a link for a PC that is not paired sends the person to the scanner and contacts nothing`() {
+        val pc = NoiseTestServer(allowClient = { false }, requiredToken = token).also { servers += it }
+        manager.handlePairingLink(inviteFor(pc))
+        await(what = "the scanner prompt") { manager.pairing.value is PairingUiState.ScanInstead }
+
+        assertEquals("the PC was never asked for its key", 0, pc.intros.get())
+        assertEquals("no handshake, so the token went nowhere", 0, pc.handshakePayloads.size)
+        assertTrue("nothing remembered", store.all().isEmpty())
+        assertEquals(ConnectionState.Disconnected, manager.connectionState.value)
+    }
+
+    @Test
+    fun `closing the scanner prompt leaves no trace`() {
+        val pc = NoiseTestServer(allowClient = { false }, requiredToken = token).also { servers += it }
+        manager.handlePairingLink(inviteFor(pc))
+        await(what = "the scanner prompt") { manager.pairing.value is PairingUiState.ScanInstead }
+
+        manager.dismissPairing()
+        settle()
+        assertNull(manager.pairing.value)
+        assertTrue(store.all().isEmpty())
+        assertEquals(0, pc.intros.get())
+    }
+
+    @Test
+    fun `a link naming a paired PC's address and name under another key replaces nothing`() {
+        val pc = NoiseTestServer(allowClient = { false }, requiredToken = token).also { servers += it }
+        val oldKey = randomKey()
+        build(listOf(PairedDevice(oldKey, "Test-PC", "127.0.0.1", pc.port, pairedAtMs = 1, lastConnectedMs = 1)))
+
+        manager.handlePairingLink(inviteFor(pc))
+        await(what = "the scanner prompt") { manager.pairing.value is PairingUiState.ScanInstead }
+
+        assertEquals("the old key is still the trusted one", listOf(oldKey), store.all().map { it.publicKey })
+        assertEquals(0, pc.intros.get())
+    }
+
+    @Test
+    fun `a link opened while connected leaves the live connection alone`() {
+        val trusted = server()
+        build(listOf(pairedDevice(trusted)))
+        manager.connect(entryFor(trusted, paired = true, key = trusted.publicKeyBase64))
+        awaitConnected()
+        val stranger = NoiseTestServer(allowClient = { false }, requiredToken = token).also { servers += it }
+
+        manager.handlePairingLink(inviteFor(stranger))
+        await(what = "the scanner prompt") { manager.pairing.value is PairingUiState.ScanInstead }
+        assertTrue("still connected while the prompt is open", manager.connectionState.value is ConnectionState.Connected)
+        assertEquals(trusted.publicKeyBase64, manager.activeId.value)
+
+        manager.dismissPairing()
+        settle()
+        assertTrue("and after it is closed", manager.connectionState.value is ConnectionState.Connected)
+        assertEquals(0, stranger.intros.get())
+    }
+
+    @Test
+    fun `a link for a PC that is already paired connects without asking`() {
+        val pc = server()
+        build(listOf(pairedDevice(pc)))
+        manager.handlePairingLink(inviteFor(pc))
+        awaitConnected()
+        assertTrue("nothing to ask: its key was trusted already", manager.pairing.value !is PairingUiState.ScanInstead)
+    }
 }

@@ -50,6 +50,9 @@ class NoiseTestServer(
     /** Handshakes completed so far. */
     val handshakes = AtomicInteger()
 
+    /** How many times a phone asked this PC for its key, before any handshake. */
+    val intros = AtomicInteger()
+
     /** The payload of every handshake request, as the phone sent it (a pairing token, or nothing). */
     val handshakePayloads = CopyOnWriteArrayList<ByteArray>()
 
@@ -110,6 +113,7 @@ class NoiseTestServer(
     }
 
     private fun onIntro(from: DatagramPacket) {
+        intros.incrementAndGet()
         val reply = byteArrayOf(INTRO_REPLY) + publicKey
         socket.send(DatagramPacket(reply, reply.size, from.socketAddress))
     }

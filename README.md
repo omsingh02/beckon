@@ -265,7 +265,7 @@ Beckon uses a custom compact binary protocol over UDP.
   - `0x80`: ClipboardData (`[u16 len][utf-8 bytes]`)
   - `0x81`: NowPlaying (`[flags][pos: i64][dur: i64][strings...]`)
   - `0x82`: HostInfo (`[os: u8][capabilities: u8][major][minor][patch]`; `os` is 1 Windows, 2 macOS, 3 Linux; capabilities are `0x01` now-playing and `0x02` clipboard; later versions may append fields, which readers ignore)
-- **Pairing by QR code**: the PC's QR code holds a link, `beckon://pair?...`, which the app also opens when something else (a camera app, a message) hands it over.
+- **Pairing by QR code**: the PC's QR code holds a link, `beckon://pair?...`. The app's own scanner reads it and pairs. If something else opens the link (a camera app, a message, a web page) the app only reconnects a PC that is already paired. For any other PC it asks you to scan the code inside the app, because anyone can send a link and a link proves nothing about where it came from.
 
   | Field | Meaning |
   | :--- | :--- |
@@ -356,7 +356,6 @@ It prints its identity and the QR code in the terminal:
 
  Scan this code with the Beckon app: Devices, Add device, Scan QR code.
  It pairs one phone, and is good for 5 minute(s). If it is cut off, make the window taller.
- No camera? Open this link on the phone instead: beckon://pair?v=1&k=...
 
 █████████████████████████████████████████████████
 ████ ▄▄▄▄▄ █▀ ▄ ▄▀█▀▄█▀█ █▀▄██ ▀█▄ ▄▀█ ▄▄▄▄▄ ████
@@ -525,7 +524,7 @@ For more detail start the program with `--verbose` (the console server prints it
 - **A terminal with a white background** shows the code inverted. The Beckon app reads it either way, but another scanner may not: type `qr light` in the server console.
 - **Hold the phone steadier and closer**, and turn up the screen's brightness. Increasing the terminal's font size makes the code bigger too.
 - **The camera is off for Beckon.** Turn it on in the phone's settings for the app; the scanner says so and has a button for it.
-- **No camera, or still no luck:** copy the `beckon://pair?...` link the server prints, send it to the phone and open it there, or pick the PC in the **Devices** list and compare the fingerprint.
+- **No camera, or still no luck:** pick the PC in the **Devices** list (or add it by address) and compare the fingerprint. A `beckon://pair?...` link opened on the phone does not pair a new PC; it asks you to scan the code in the app.
 - **"The code has expired"** (the app says the PC has not accepted the phone): a code lasts five minutes and works once. Click the tray icon and choose **Pair a phone…** (or type `qr` in the console server) for a new one.
 
 ### "…hasn't accepted this phone"

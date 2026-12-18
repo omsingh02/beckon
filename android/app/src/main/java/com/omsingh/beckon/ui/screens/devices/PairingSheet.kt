@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GppMaybe
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,12 +55,13 @@ fun PairingSheet(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
+    onScan: () -> Unit = {},
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        PairingSheetContent(state, onConfirm, onDismiss, onRetry)
+        PairingSheetContent(state, onConfirm, onDismiss, onRetry, onScan)
     }
 }
 
@@ -70,6 +72,7 @@ fun PairingSheetContent(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
+    onScan: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -87,6 +90,7 @@ fun PairingSheetContent(
             is PairingUiState.Verify ->
                 if (state.replaces != null) KeyChanged(state, onConfirm, onDismiss) else Verify(state, onConfirm, onDismiss)
             is PairingUiState.Failed -> Failed(state, onDismiss, onRetry)
+            is PairingUiState.ScanInstead -> ScanInstead(onScan, onDismiss)
         }
     }
 }
@@ -128,6 +132,24 @@ private fun Verify(state: PairingUiState.Verify, onConfirm: () -> Unit, onDismis
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
         OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
         Button(onClick = onConfirm, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.pairing_matches)) }
+    }
+}
+
+/** A link from outside the app named a PC that is not paired: send the person to the scanner. */
+@Composable
+private fun ScanInstead(onScan: () -> Unit, onDismiss: () -> Unit) {
+    IconTile(
+        icon = Icons.Rounded.QrCodeScanner,
+        size = 56.dp,
+        iconSize = 30.dp,
+        container = MaterialTheme.colorScheme.primaryContainer,
+        content = MaterialTheme.colorScheme.onPrimaryContainer,
+    )
+    Text(stringResource(R.string.pairing_scan_title), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+    Text(stringResource(R.string.pairing_scan_body), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
+        OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
+        Button(onClick = onScan, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.pairing_scan_action)) }
     }
 }
 

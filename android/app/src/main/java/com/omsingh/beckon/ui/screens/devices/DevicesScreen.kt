@@ -190,6 +190,10 @@ fun DevicesScreen(
             onConfirm = actions::confirmPairing,
             onDismiss = actions::dismissPairing,
             onRetry = actions::retry,
+            onScan = {
+                actions.dismissPairing()
+                onScan()
+            },
         )
     }
 
