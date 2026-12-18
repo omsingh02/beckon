@@ -35,10 +35,16 @@ mkdir -p "$(dirname "$key")"
 say "Making the key (you will be asked for a password, twice)"
 tmp="$(mktemp -d)"
 trap 'rm -r -- "$tmp"' EXIT
-minisign -G -p "$tmp/release-key.pub" -s "$key"
+# minisign 2 makes a post-quantum SLH-DSA key unless told to make an Ed25519 one, and the program and install.sh
+# check Ed25519 only (earlier versions of minisign have no such option and make Ed25519 keys).
+ed25519=()
+help="$(minisign -h 2>&1 || true)"
+case "$help" in *"use an Ed25519 key"*) ed25519=(-E) ;; esac
+minisign -G ${ed25519[@]+"${ed25519[@]}"} -p "$tmp/release-key.pub" -s "$key"
 cp "$tmp/release-key.pub" "$pub"
 line="$(sed -n 2p "$pub")"
 [ -n "$line" ] || die "minisign wrote no public key"
+case "$line" in RW*) ;; *) die "that is not an Ed25519 key (the program checks only those); the secret key at $key must not be used" ;; esac
 
 # The same key, word for word, in the install script: a test (cargo test -p beckon-update) fails if the two differ.
 sed -i.bak "s|^RELEASE_KEY=.*|RELEASE_KEY=\"$line\"|" "$script" && rm -f "$script.bak"
