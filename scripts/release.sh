@@ -60,9 +60,6 @@ git rev-parse -q --verify "refs/tags/$tag" > /dev/null && die "the tag $tag alre
 git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null 2>&1 && die "the tag $tag already exists on origin"
 # The key that vouches for the release: found out about now, not after the release has been built.
 release_key_file="${BECKON_RELEASE_KEY:-$HOME/.minisign/beckon-release.key}"
-if grep -q PLACEHOLDER crates/beckon-update/release-key.pub; then
-  die "crates/beckon-update/release-key.pub is still the placeholder: nothing could be signed that Beckon would trust. Make the real key first (docs/code-signing.md)"
-fi
 command -v minisign > /dev/null || die "minisign is needed to sign the release (for example: sudo apt install minisign, or brew install minisign)"
 [ -f "$release_key_file" ] || die "the release key is not at $release_key_file. Put it there, or set BECKON_RELEASE_KEY to where it is (docs/code-signing.md)"
 previous_tag="$(gh release list --repo "$repo" --limit 1 --json tagName --jq '.[0].tagName // empty')"

@@ -37,9 +37,6 @@ done
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 pub=crates/beckon-update/release-key.pub
-if grep -q PLACEHOLDER "$pub"; then
-  die "$pub is still the placeholder, so nothing signed now could ever be trusted. Make the real key first: docs/code-signing.md"
-fi
 command -v gh > /dev/null || die "gh is needed (https://cli.github.com)"
 command -v minisign > /dev/null || die "minisign is needed (for example: sudo apt install minisign, or brew install minisign)"
 if command -v sha256sum > /dev/null; then sha() { sha256sum "$@"; }

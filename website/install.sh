@@ -30,7 +30,7 @@ DOWNLOADS="${BECKON_DOWNLOADS:-https://github.com/$REPO/releases/download}"
 # the program (crates/beckon-update/release-key.pub), which checks its own updates with it: keep the two the same.
 # It is not read from the environment, the network or a release: a key that could be supplied from outside would let
 # whoever supplied it sign what they liked.
-RELEASE_KEY="RWSA/r2oQghQqodwIiU2Q70VktjgqAq385WH+rmC5htRjGoTLG+ljJh/"
+RELEASE_KEY="RWQBNRYsHCxiyBjLenvaa//Q5+e5MeRObalxIcJfjYHTs2gpL2hRZ6Ut"
 
 if [ -t 1 ]; then
     BOLD="$(printf '\033[1m')"; RED="$(printf '\033[31m')"; YELLOW="$(printf '\033[33m')"; OFF="$(printf '\033[0m')"

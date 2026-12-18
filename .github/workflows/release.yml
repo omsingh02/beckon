@@ -59,16 +59,6 @@ jobs:
       - name: Check the third-party license notice is current
         run: scripts/update-licenses.sh --check
 
-      # Every release is signed, offline, with the release key (scripts/sign-release.sh): Beckon's updater and
-      # install.sh install only what that key has signed. While the key in the repository is the placeholder, which
-      # nobody holds, nothing could be signed that they would trust, so stop before building anything.
-      - name: Check that there is a release key
-        run: |
-          if grep -q PLACEHOLDER crates/beckon-update/release-key.pub; then
-            echo "::error::crates/beckon-update/release-key.pub is still the placeholder, so this release could not be signed. Make the real release key first: docs/code-signing.md"
-            exit 1
-          fi
-
       - name: Check that CI passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}

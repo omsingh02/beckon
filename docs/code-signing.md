@@ -18,7 +18,7 @@ The release notes say, for each of Windows and macOS, whether that build was sig
 ### Checking a download today
 
 ```bash
-minisign -Vm SHA256SUMS -P <the key in crates/beckon-update/release-key.pub, or in the release notes>
+minisign -Vm SHA256SUMS -P RWQBNRYsHCxiyBjLenvaa//Q5+e5MeRObalxIcJfjYHTs2gpL2hRZ6Ut
 sha256sum -c SHA256SUMS --ignore-missing
 gh attestation verify beckon-windows-x86_64-setup.exe --repo omsingh02/beckon
 ```
@@ -39,10 +39,10 @@ A release is therefore made in two halves. The **Release workflow** builds every
 
 ### Making the key, once
 
-The repository starts with a **placeholder** in `release-key.pub`, a key whose secret half nobody has, so that it builds and its tests run. The Release workflow and the release scripts refuse to go on until it is replaced:
+Beckon's own release key is `crates/beckon-update/release-key.pub` (also written into `website/install.sh`); its secret half is not in this repository. A fork that makes its own releases has to make its own key first, which puts the public half in those same two places:
 
 ```bash
-scripts/new-release-key.sh          # asks for a password; the secret key goes to ~/.minisign/beckon-release.key
+scripts/new-release-key.sh          # asks for a password; the secret key goes to ~/.minisign/beckon-release.key (an Ed25519 key: minisign 2 makes another kind unless asked with -E, and Beckon checks only Ed25519)
 cargo test -p beckon-update         # checks that the program and website/install.sh carry the same key
 git add crates/beckon-update/release-key.pub website/install.sh && git commit
 ```

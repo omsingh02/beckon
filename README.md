@@ -84,7 +84,7 @@ Every file is also published with the version in its name (for example `beckon-a
 ### Checking a download
 
 ```bash
-minisign -Vm SHA256SUMS -P <the key in the release notes>          # the list is the one Beckon's author signed
+minisign -Vm SHA256SUMS -P RWQBNRYsHCxiyBjLenvaa//Q5+e5MeRObalxIcJfjYHTs2gpL2hRZ6Ut  # the list is the one Beckon's author signed
 sha256sum -c SHA256SUMS --ignore-missing                       # the file is on that list
 gh attestation verify beckon-android.apk --repo omsingh02/beckon   # and GitHub built it from this repository
 ```
