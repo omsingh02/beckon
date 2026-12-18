@@ -8,13 +8,15 @@
 # permission it needs to type (/dev/uinput), and are removed with the system's own tools. Anywhere else it unpacks
 # the download into your home folder (~/.local), which needs no password at all.
 #
-# It downloads from this project's GitHub releases, checks the file against the release's SHA256SUMS, and says what
-# it is about to do before it does it. Read it first if you like: it is this file, https://beckon.omsingh.me/install.sh,
-# or https://github.com/omsingh02/beckon/blob/main/website/install.sh.
+# It downloads from this project's GitHub releases, checks the file against the release's SHA256SUMS, checks that
+# list against the signature Beckon's author put on it (with a key that is not kept on GitHub, and is written into
+# this script, which comes from beckon.omsingh.me), and says what it is about to do before it does it. Read it
+# first if you like: it is this file, https://beckon.omsingh.me/install.sh, or
+# https://github.com/omsingh02/beckon/blob/main/website/install.sh.
 #
 # Options, after `sh -s --` when piping:
 #   --user           install into ~/.local with no password, even where a package would do
-#   --version TAG    a particular release, such as v2.0.0 (the newest one with a Linux download is the default)
+#   --version TAG    a particular release, such as v2.0.0 (the newest signed one with a Linux download is the default)
 #   --uninstall      remove Beckon again, however it was installed
 #   --help           this text
 set -eu
@@ -24,6 +26,11 @@ REPO="${BECKON_REPO:-omsingh02/beckon}"
 # do, but it allows an address only 60 requests an hour, which a campus or a mobile network shares between thousands.)
 FEED="${BECKON_FEED:-https://github.com/$REPO/releases.atom}"
 DOWNLOADS="${BECKON_DOWNLOADS:-https://github.com/$REPO/releases/download}"
+# The key that signs every release's SHA256SUMS: the second line of a minisign public key file. It is also carried by
+# the program (crates/beckon-update/release-key.pub), which checks its own updates with it: keep the two the same.
+# It is not read from the environment, the network or a release: a key that could be supplied from outside would let
+# whoever supplied it sign what they liked.
+RELEASE_KEY="RWSA/r2oQghQqodwIiU2Q70VktjgqAq385WH+rmC5htRjGoTLG+ljJh/"
 
 if [ -t 1 ]; then
     BOLD="$(printf '\033[1m')"; RED="$(printf '\033[31m')"; YELLOW="$(printf '\033[33m')"; OFF="$(printf '\033[0m')"
@@ -44,9 +51,11 @@ Installs Beckon on Linux.
 
 Options:
   --user           install into ~/.local with no password, even where a package would do
-  --version TAG    a particular release, such as v2.0.0 (the newest with a Linux download is the default)
+  --version TAG    a particular release, such as v2.0.0 (the newest signed one with a Linux download is the default)
   --uninstall      remove Beckon again, however it was installed
   --help           this text
+
+Only releases signed with Beckon's release key are installed.
 TEXT
 }
 
@@ -89,6 +98,32 @@ elif have wget; then
 else
     die "this needs curl or wget to download Beckon: install one (for example: sudo apt install curl) and run it again"
 fi
+
+# Whether $2, a release's SHA256SUMS.minisig, is the release key's signature of exactly $1, the SHA256SUMS next to
+# it. The list of checksums on a release page vouches for the files on it only as far as the page can be trusted:
+# whoever can change the files there can change the list to match. So the list is believed only with a signature
+# from the key above. Returns 0 if it is, 1 if it is not, 2 if there is nothing here to check it with.
+signed_by_release_key() {
+    if have minisign; then
+        # Any failure is "not signed by the key", including a file that is no signature at all (which it reports as 2).
+        minisign -V -m "$1" -x "$2" -P "$RELEASE_KEY" > /dev/null 2>&1 || return 1
+        return 0
+    fi
+    # Without minisign, OpenSSL 3 can do it: Beckon signs in minisign's plain form, which is ordinary Ed25519
+    # over the file. The key is `Ed`, its id (8 bytes) and the key (32); the signature `Ed`, the id, and 64 bytes.
+    have openssl && openssl version 2> /dev/null | grep -q '^OpenSSL 3' || return 2
+    have od && have tail && have head || return 2
+    key="$tmp/release-key.raw"; sig="$tmp/sums-sig.raw"
+    printf '%s' "$RELEASE_KEY" | openssl base64 -d -A > "$key" 2> /dev/null || return 1
+    sed -n 2p "$2" | tr -d '\r ' | openssl base64 -d -A > "$sig" 2> /dev/null || return 1
+    [ "$(wc -c < "$key" | tr -d ' ')" = 42 ] && [ "$(wc -c < "$sig" | tr -d ' ')" = 74 ] || return 1
+    # The same kind of signature (`Ed`, not the pre-hashed `ED`) and the same key id: these ten bytes.
+    [ "$(od -An -tx1 -N10 "$key" | tr -d ' \n')" = "$(od -An -tx1 -N10 "$sig" | tr -d ' \n')" ] || return 1
+    # The key in the form OpenSSL reads: the fixed header of an Ed25519 public key, then the 32 bytes.
+    { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; tail -c 32 "$key"; } > "$tmp/release-key.der"
+    tail -c 64 "$sig" > "$tmp/sums.sig"
+    openssl pkeyutl -verify -pubin -inkey "$tmp/release-key.der" -keyform DER -rawin -in "$1" -sigfile "$tmp/sums.sig" > /dev/null 2>&1 || return 1
+}
 
 # Who may change the system: root, or someone who can ask for it with sudo.
 as_root=""
@@ -151,19 +186,21 @@ else
     listing="$(fetch_text "$FEED")" || die "could not reach GitHub to see the releases (is the network up?)"
     stable=""
     preview=""
-    # Newest first. A release counts only if it has the Linux download. A stable one is preferred; while there is
+    # Newest first. A release counts only if it has the Linux download and the signature that vouches for it (the
+    # earliest releases have no signature, and are not installed by this script). A stable one is preferred; while there is
     # none (Beckon's 2.0 releases are still alphas), the newest pre-release will do. (A release is a pre-release
     # when its number has a hyphen: 2.0.0-alpha.4. The links inside a release's notes are written with &quot;, so
     # only the link that is the release's own matches.)
     for candidate in $(printf '%s' "$listing" | grep -o 'releases/tag/v[0-9][0-9A-Za-z.+-]*"' | sed 's|releases/tag/||; s|"$||'); do
         exists "$DOWNLOADS/$candidate/beckon-$candidate-linux-x86_64.tar.gz" || continue
+        exists "$DOWNLOADS/$candidate/SHA256SUMS.minisig" || continue
         case "$candidate" in
             *-*) [ -n "$preview" ] || preview="$candidate" ;;
             *) stable="$candidate"; break ;;
         esac
     done
     tag="${stable:-$preview}"
-    [ -n "$tag" ] || die "no Beckon release with a Linux download was found: see https://github.com/$REPO/releases"
+    [ -n "$tag" ] || die "no signed Beckon release with a Linux download was found: see https://github.com/$REPO/releases"
 fi
 version="${tag#v}"
 
@@ -201,16 +238,27 @@ if [ "$method" = tarball ] && ! have bash; then
     die "unpacking into your home folder needs bash, which is not installed"
 fi
 
+say "Checking who published $tag"
+fetch "$DOWNLOADS/$tag/SHA256SUMS" "$tmp/SHA256SUMS" || die "could not download the checksums for $tag"
+fetch "$DOWNLOADS/$tag/SHA256SUMS.minisig" "$tmp/SHA256SUMS.minisig" ||
+    die "$tag has no signature (SHA256SUMS.minisig), so nothing in it can be trusted: not installing it. Releases from before Beckon was signed cannot be installed with this script; if you trust one, download it by hand from https://github.com/$REPO/releases"
+checked=0
+signed_by_release_key "$tmp/SHA256SUMS" "$tmp/SHA256SUMS.minisig" || checked=$?
+case "$checked" in
+    0) note "the release's checksums are signed with Beckon's release key" ;;
+    2) die "cannot check the release's signature here: install minisign (for example: sudo apt install minisign) or OpenSSL 3, and run this again" ;;
+    *) die "the signature on the release's checksums is not Beckon's: not installing it" ;;
+esac
+
 say "Downloading $asset"
 fetch "$DOWNLOADS/$tag/$asset" "$tmp/$asset" || die "could not download $DOWNLOADS/$tag/$asset"
-fetch "$DOWNLOADS/$tag/SHA256SUMS" "$tmp/SHA256SUMS" || die "could not download the checksums for $tag"
 wanted="$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' "$tmp/SHA256SUMS")"
 [ -n "$wanted" ] || die "$asset is not in the release's SHA256SUMS"
 if have sha256sum; then actual="$(sha256sum "$tmp/$asset" | awk '{ print $1 }')"
 elif have shasum; then actual="$(shasum -a 256 "$tmp/$asset" | awk '{ print $1 }')"
 else die "cannot check the download: neither sha256sum nor shasum is here"; fi
 [ "$wanted" = "$actual" ] || die "the download does not match its checksum (expected $wanted, got $actual): not installing it"
-note "the checksum matches the release's SHA256SUMS"
+note "the checksum matches the signed SHA256SUMS"
 
 # The rule that lets the person at the computer use /dev/uinput, and the module it belongs to, now and at every boot.
 allow_typing() {
