@@ -4,12 +4,17 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [2.0.1] - Unreleased
+
+A security release. It fixes how the Android app handles a pairing link opened from outside the app, makes updates and the Linux installer check a signature, and updates the libraries that had published advisories. **To update:** open Beckon on the PC and on the phone. Each offers 2.0.1 itself (the tray menu, the page, and **Settings → About** on the phone). Settings and paired phones are kept. What is sent between the phone and the PC has not changed, so a 2.0.0 phone and a 2.0.1 PC work together, whichever you update first.
+
 ### Security
 
 - **Desktop updates and `install.sh` now check a signature, not only a checksum.** A release's `SHA256SUMS` is trusted only if it carries a signature by Beckon's release key (`SHA256SUMS.minisig`, made on the owner's computer; the key is not on GitHub). Before, the checksums and the files came from the same release page, so whoever could change one could change the other. A release without a valid signature is announced ("not signed") but never installed by Beckon, and `install.sh` skips or refuses it. The Release workflow now leaves each release as a draft, and `scripts/release.sh` signs it with `scripts/sign-release.sh` and publishes it. **Set up the key before the next release:** `scripts/new-release-key.sh`, then [docs/code-signing.md](docs/code-signing.md#the-release-key). Android is unchanged (Android checks the APK's own signing key).
 - **Linux installer:** `install.sh` now needs `minisign` or OpenSSL 3 to check the signature, and refuses a release it cannot check. It installs only signed releases, so it cannot install the releases made before this one.
 - **Android:** a `beckon://pair` link opened from outside the app (a message, a web page, another app) no longer pairs a PC. Anyone can send such a link and it could name any address, so for a PC that is not already paired the phone now contacts nothing, changes nothing (the current connection included) and asks you to scan the code inside the app. A link for a PC the phone has already paired still reconnects it. Scanning inside the app is unchanged.
 - **Server console:** it no longer prints the pairing link or says to open it on the phone. Use the QR code, or **Add device, Address** in the app, which the console still lists.
+- **Libraries:** updated the Rust libraries that the dependency check reported advisories for (13 in all, among them the TLS libraries `rustls` and `rustls-webpki`, and `snow` and `curve25519-dalek` of the encrypted connection, RUSTSEC-2026-0620) and replaced four yanked ones. `snow` now also checks the length of a key when it is set.
 
 ## [2.0.0] - 2026-10-18
 
