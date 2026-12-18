@@ -107,6 +107,9 @@
     <string name="pairing_verify_body">Check that this code matches the one Beckon shows on %1$s, under This PC on its Pair a phone page.</string>
     <string name="pairing_verify_warning">If it doesn’t, don’t continue: something else on the network may be answering.</string>
     <string name="pairing_matches">They match</string>
+    <string name="pairing_scan_title">Scan the code instead</string>
+    <string name="pairing_scan_body">A link can’t pair this phone on its own, because anyone can send one. On your PC, open Pair a phone, then scan the code it shows here in Beckon.</string>
+    <string name="pairing_scan_action">Scan the code</string>
     <string name="pairing_connecting">Connecting…</string>
     <string name="pairing_changed_title">%1$s has a new identity</string>
     <string name="pairing_changed_body">This PC was paired before, but it now answers with a different key. That happens if Beckon was reinstalled on it. It can also mean something else on the network is pretending to be it.</string>

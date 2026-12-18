@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performTextInput
 import com.omsingh.beckon.R
 import com.omsingh.beckon.connection.BluetoothAvailability
 import com.omsingh.beckon.connection.BluetoothDeviceInfo
+import com.omsingh.beckon.connection.PairingUiState
 import com.omsingh.beckon.core.input.ConnectionState
 import com.omsingh.beckon.core.input.FailureReason
 import com.omsingh.beckon.platform.Links
@@ -60,6 +61,7 @@ class DevicesScreenTest {
         override fun retry() { retries++ }
         override fun connectToAddress(host: String, port: Int) { addresses += host to port }
         override fun pairWithInvite(invite: PairingInvite) {}
+        override fun handlePairingLink(invite: PairingInvite) {}
         override fun connectBluetooth(device: BluetoothDeviceInfo) { bluetooth += device }
         override fun refreshBluetooth() {}
         override fun confirmPairing() {}
@@ -102,6 +104,14 @@ class DevicesScreenTest {
     fun `with no PC yet the first thing offered is to scan its code`() {
         show(DevicesUiState(searching = true))
         compose.onNodeWithText(string(R.string.devices_scan)).assertIsDisplayed().performClick()
+        assertEquals(1, scans)
+    }
+
+    @Test
+    fun `a link for an unpaired PC says to scan its code, and the button opens the scanner`() {
+        show(DevicesUiState(pairing = PairingUiState.ScanInstead))
+        compose.onNodeWithText(string(R.string.pairing_scan_title)).assertIsDisplayed()
+        compose.onNodeWithText(string(R.string.pairing_scan_action)).performClick()
         assertEquals(1, scans)
     }
 

@@ -41,8 +41,15 @@ interface DevicesActions {
     fun retry()
     fun connectToAddress(host: String, port: Int)
 
-    /** Pair with the PC whose QR code was scanned. */
+    /** Pair with the PC whose QR code was scanned by the app's own scanner. */
     fun pairWithInvite(invite: PairingInvite)
+
+    /**
+     * A `beckon://pair` link opened from outside the app. Unlike a scanned code it proves nothing about
+     * who made it, so it only connects to a PC that is already paired; otherwise it sends the person to
+     * the scanner.
+     */
+    fun handlePairingLink(invite: PairingInvite)
     fun connectBluetooth(device: BluetoothDeviceInfo)
     fun refreshBluetooth()
     fun confirmPairing()
@@ -58,6 +65,7 @@ interface DevicesActions {
             override fun retry() = Unit
             override fun connectToAddress(host: String, port: Int) = Unit
             override fun pairWithInvite(invite: PairingInvite) = Unit
+            override fun handlePairingLink(invite: PairingInvite) = Unit
             override fun connectBluetooth(device: BluetoothDeviceInfo) = Unit
             override fun refreshBluetooth() = Unit
             override fun confirmPairing() = Unit
@@ -107,6 +115,7 @@ class DevicesViewModel(application: Application) : AndroidViewModel(application)
     override fun retry() = manager.retry()
     override fun connectToAddress(host: String, port: Int) = manager.connectToAddress(host, port)
     override fun pairWithInvite(invite: PairingInvite) = manager.pairWithInvite(invite)
+    override fun handlePairingLink(invite: PairingInvite) = manager.handlePairingLink(invite)
     override fun connectBluetooth(device: BluetoothDeviceInfo) = manager.connectBluetooth(device.address, device.name)
     override fun refreshBluetooth() = manager.refreshBluetooth()
     override fun confirmPairing() = manager.confirmPairing()

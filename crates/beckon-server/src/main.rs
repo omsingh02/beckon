@@ -250,10 +250,6 @@ async fn show_invite(handle: &ServerHandle, ttl: Duration, style: Style) {
     println!();
     println!(" Scan this code with the Beckon app: Devices, Add device, Scan QR code.");
     println!(" It pairs one phone, and is good for {minutes} minute(s). If it is cut off, make the window taller.");
-    println!(
-        " No camera? Open this link on the phone instead: {}",
-        invite.url
-    );
     if !invite.addresses.is_empty() {
         let list: Vec<String> = invite.addresses.iter().map(ToString::to_string).collect();
         println!(

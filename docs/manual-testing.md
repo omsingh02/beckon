@@ -16,7 +16,10 @@ Start with a PC that has never paired (delete its config folder, or use `--key-d
 - [ ] The same code scanned by a second phone is refused (it works once). A new code (**Pair a phone…** or `qr`) works for the second phone.
 - [ ] A code older than five minutes is refused, and the app says the PC did not accept the phone and what to do.
 - [ ] Deny the camera permission: the scanner says why and has a button for the settings. *Add by address* and the list still work.
-- [ ] The `beckon://pair?...` link, sent to the phone as a message and tapped, opens Beckon and pairs.
+- [ ] The `beckon://pair?...` link of a PC that is not paired, sent to the phone as a message and tapped, opens Beckon with *Scan the code instead*; nothing is paired, the PC sees no traffic from the phone, and *Scan the code* opens the scanner.
+- [ ] The same link for a PC that is already paired reconnects it with no question.
+- [ ] A link opened while connected to a PC does not drop that connection, whether the prompt is closed or the scanner is opened.
+- [ ] The console shows the QR code and the address to type, and no link.
 - [ ] On a PC with several networks (Wi-Fi plus Tailscale or Docker) the phone still finds the PC, whichever address answers.
 - [ ] Console server on a terminal with a white background: the code scans (it is drawn inverted), and `qr light` draws it the other way.
 - [ ] A cut-off code (a short terminal window) does not scan; the hint says to make the window taller.

@@ -144,8 +144,10 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Pairs with the PC in a `beckon://pair` link, which is what its QR code says, when something other
-     * than the app's own scanner opens it (a camera app, a message). Anything else is ignored.
+     * Handles a `beckon://pair` link, which is what a PC's QR code says, when something other than the
+     * app's own scanner opens it (a camera app, a message, a web page). Anyone can send such a link, so it
+     * only reconnects a PC that is already paired; any other PC has to be paired with the scanner.
+     * Anything else is ignored.
      */
     private fun openPairingLink(intent: Intent?) {
         val link = intent?.data?.takeIf { it.scheme.equals("beckon", ignoreCase = true) && it.host.equals("pair", ignoreCase = true) }
@@ -153,7 +155,7 @@ class MainActivity : ComponentActivity() {
         // Handled: it must not be handled again.
         intent.data = null
         when (val read = PairingInvite.parse(link.toString())) {
-            is PairingInvite.Read.Valid -> devices.pairWithInvite(read.invite)
+            is PairingInvite.Read.Valid -> devices.handlePairingLink(read.invite)
             PairingInvite.Read.NeedsNewerApp -> Toast.makeText(this, R.string.scan_problem_newer, Toast.LENGTH_LONG).show()
             else -> Toast.makeText(this, R.string.scan_problem_damaged, Toast.LENGTH_LONG).show()
         }

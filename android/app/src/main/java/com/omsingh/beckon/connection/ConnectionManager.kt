@@ -256,6 +256,10 @@ class ConnectionManager internal constructor(
      *
      * If a PC was paired before at the same address under the same name but with another key (it was
      * reinstalled), the code replaces it: the person is looking at the PC that says so.
+     *
+     * That proof exists only for the scanner. A `beckon://pair` link opened from outside the app (a web
+     * page, a message, another app) proves nothing about where it came from, so it must go through
+     * [handlePairingLink] and never straight here.
      */
     fun pairWithInvite(invite: PairingInvite) {
         retry = { pairWithInvite(invite) }
@@ -274,6 +278,33 @@ class ConnectionManager internal constructor(
             val candidate = Candidate(invite.name ?: reached.host, reached.host, reached.port, key)
             _pairing.value = PairingUiState.Connecting(candidate)
             attemptWifi(candidate, replacing, pairingToken = invite.token)
+        }
+    }
+
+    /**
+     * A `beckon://pair` link that something outside the app's own scanner opened (a camera app, a message,
+     * a web page).
+     *
+     * Anyone can send a link, and the key and address in it are whatever its sender wrote, so unlike a code
+     * scanned off the PC's screen it proves nothing. Acting on one would hand this phone's typing and
+     * clipboard to whoever made it. So a link never pairs a PC that is not already paired: it opens a sheet
+     * that sends the person to the scanner, and until they use it nothing is contacted, saved or changed,
+     * and the connection the phone has now is left alone.
+     *
+     * A PC this phone has already paired is different: its key is already trusted, a link cannot name
+     * another PC under it, and connecting proves the PC holds that key. That goes through as before.
+     */
+    fun handlePairingLink(invite: PairingInvite) {
+        // A pairing already under way is abandoned for the link just opened; the connection in use is not.
+        val current = _pairing.value
+        if (current is PairingUiState.Contacting || current is PairingUiState.Connecting) connectJob?.cancel()
+        scope.launch {
+            val paired = withContext(Dispatchers.IO) { store.all() }
+            if (paired.any { it.publicKey == invite.publicKeyBase64 }) {
+                pairWithInvite(invite)
+            } else {
+                _pairing.value = PairingUiState.ScanInstead
+            }
         }
     }
 

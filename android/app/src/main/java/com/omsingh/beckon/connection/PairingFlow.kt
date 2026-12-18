@@ -32,6 +32,14 @@ sealed interface PairingUiState {
         val replaces: PairedDevice? = null,
     ) : PairingUiState
 
+    /**
+     * A `beckon://pair` link from outside the app named a PC this phone has not paired. A link can be
+     * sent by anyone and proves nothing about where it came from, so it is never acted on: nothing was
+     * contacted. The sheet sends the person to the app's own scanner, where seeing the code on the PC's
+     * screen is the proof.
+     */
+    data object ScanInstead : PairingUiState
+
     /** The user confirmed; connecting to the PC. */
     data class Connecting(val candidate: Candidate) : PairingUiState
 
