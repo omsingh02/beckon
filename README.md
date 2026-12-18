@@ -84,7 +84,8 @@ Every file is also published with the version in its name (for example `beckon-a
 ### Checking a download
 
 ```bash
-sha256sum -c SHA256SUMS --ignore-missing                       # the file is the one that was published
+minisign -Vm SHA256SUMS -P RWQBNRYsHCxiyBjLenvaa//Q5+e5MeRObalxIcJfjYHTs2gpL2hRZ6Ut  # the list is the one Beckon's author signed
+sha256sum -c SHA256SUMS --ignore-missing                       # the file is on that list
 gh attestation verify beckon-android.apk --repo omsingh02/beckon   # and GitHub built it from this repository
 ```
 
@@ -92,7 +93,7 @@ gh attestation verify beckon-android.apk --repo omsingh02/beckon   # and GitHub 
 
 Beckon looks for a newer version when it starts and then once a day (the desktop app and the phone app each do), and says so: the tray menu offers **Update to 2.1.0…**, the page has a notice with an **Install and restart** button, and on the phone **Settings → About** shows the version with a dot on Settings. Nothing is installed until you press the button. It is one request for GitHub's public list of releases, which carries no identifier (see [PRIVACY.md](PRIVACY.md)); switch it off with *Looks for updates: off* in the page's footer or *Look for updates* in **Settings → About**, and use **Check for updates** whenever you like.
 
-What *Install* does depends on how that copy was installed. In every case the file is downloaded from the release and its SHA-256 is checked against the release's `SHA256SUMS` first; a file that does not match is thrown away.
+What *Install* does depends on how that copy was installed. In every case the file is downloaded from the release and its SHA-256 is checked against the release's `SHA256SUMS` first, a list that is itself checked against the signature of Beckon's release key; a file that does not match is thrown away, and a release that is not signed is announced but never installed by Beckon itself.
 
 | Copy | What happens |
 | :--- | :--- |
@@ -317,7 +318,7 @@ The network code is tested end to end against a stand-in PC that speaks the real
      ```bash
      curl -fsSL https://beckon.omsingh.me/install.sh | sh
      ```
-     It picks the right package for your system (a `.deb` on Debian, Ubuntu and Mint; an `.rpm` on Fedora and openSUSE; an Arch package on Arch and Manjaro; anywhere else it unpacks into your home folder), checks the download against the release's checksums, and sets up the permission Beckon needs to type, so there is nothing else to do. It says what it will do first and asks for your password only to install a system package. Prefer to download the file yourself? Every package is on the [releases page](https://github.com/omsingh02/beckon/releases); see [Linux](#linux).
+     It picks the right package for your system (a `.deb` on Debian, Ubuntu and Mint; an `.rpm` on Fedora and openSUSE; an Arch package on Arch and Manjaro; anywhere else it unpacks into your home folder), checks the download against the release's checksums (and those against Beckon's release signature, with `minisign` or OpenSSL 3, which it needs), and sets up the permission Beckon needs to type, so there is nothing else to do. It says what it will do first and asks for your password only to install a system package. Prefer to download the file yourself? Every package is on the [releases page](https://github.com/omsingh02/beckon/releases); see [Linux](#linux).
 
    Beckon now sits in the tray, and the first time it opens a page with a **QR code** (click its icon, then **Pair a phone…**, to see it again).
 

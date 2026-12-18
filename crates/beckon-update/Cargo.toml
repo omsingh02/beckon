@@ -15,6 +15,9 @@ tracing.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# Checks the signature on a release's SHA256SUMS. Already in the program: the HTTPS library is built on it.
+ring = "0.17"
+base64.workspace = true
 # Talks HTTPS to GitHub, and nothing else: no cookies, no proxies of its own beyond the environment's.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 

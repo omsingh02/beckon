@@ -7,11 +7,12 @@ expected="$1"
 kind="$2"
 
 # What a real computer already has: something to download with (Fedora and Arch bring curl; Debian and Ubuntu's
-# container images do not), and sudo for the part that tries it as an ordinary person.
+# container images do not), OpenSSL 3 to check the release's signature (the installer uses minisign if there is one, and
+# otherwise this), and sudo for the part that tries it as an ordinary person.
 case "$kind" in
-    deb) export DEBIAN_FRONTEND=noninteractive; apt-get update -qq > /dev/null; apt-get install -y -qq curl ca-certificates sudo > /dev/null 2>&1 ;;
-    rpm) dnf install -y -q sudo > /dev/null 2>&1 || true; command -v curl > /dev/null 2>&1 || dnf install -y -q curl > /dev/null 2>&1 ;;
-    arch) pacman -Sy --noconfirm > /dev/null 2>&1; pacman -S --noconfirm --needed curl sudo > /dev/null 2>&1 ;;
+    deb) export DEBIAN_FRONTEND=noninteractive; apt-get update -qq > /dev/null; apt-get install -y -qq curl ca-certificates openssl sudo > /dev/null 2>&1 ;;
+    rpm) dnf install -y -q sudo > /dev/null 2>&1 || true; command -v curl > /dev/null 2>&1 || dnf install -y -q curl > /dev/null 2>&1; command -v openssl > /dev/null 2>&1 || dnf install -y -q openssl > /dev/null 2>&1 || true ;;
+    arch) pacman -Sy --noconfirm > /dev/null 2>&1; pacman -S --noconfirm --needed curl openssl sudo > /dev/null 2>&1 ;;
 esac
 command -v curl > /dev/null 2>&1 || fail "the test container has no curl"
 

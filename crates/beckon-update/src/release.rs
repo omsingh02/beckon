@@ -95,6 +95,12 @@ impl Release {
     pub fn sums(&self, source: &Source) -> Asset {
         self.asset("SHA256SUMS", source).expect("a plain name")
     }
+
+    /// The signature on that list, made with the release key.
+    pub fn signature(&self, source: &Source) -> Asset {
+        self.asset("SHA256SUMS.minisig", source)
+            .expect("a plain name")
+    }
 }
 
 /// A file name that is only a name: nothing that would put a download anywhere but where it is told to go.

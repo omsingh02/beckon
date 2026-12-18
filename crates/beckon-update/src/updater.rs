@@ -9,6 +9,7 @@ use crate::kind::Kind;
 use crate::net::Http;
 use crate::release::Source;
 use crate::settings::Settings;
+use crate::signature::Trust;
 use crate::system::Commands;
 use crate::version::Version;
 use std::path::PathBuf;
@@ -79,6 +80,8 @@ pub struct Config {
     pub kind: Kind,
     /// Where the releases are listed and their files are.
     pub source: Source,
+    /// Whose signature on a release's checksums is enough to install from it.
+    pub trust: Trust,
     /// Beckon's own folder: the choice is kept here, and downloads go in a folder of their own inside it.
     pub folder: PathBuf,
     /// Whether Beckon starts at login now.
@@ -167,6 +170,7 @@ impl Updater {
         let outcome = fetch::check(
             &*self.config.http,
             &self.config.source,
+            &self.config.trust,
             &self.config.current,
             &self.config.kind,
         );
@@ -234,7 +238,13 @@ impl Updater {
                     total,
                 };
             };
-            match fetch::download(&*self.config.http, install, &downloads, &mut progress) {
+            match fetch::download(
+                &*self.config.http,
+                &self.config.trust,
+                install,
+                &downloads,
+                &mut progress,
+            ) {
                 Ok(file) => file,
                 Err(error) => {
                     tracing::warn!("could not download the update: {error}");
@@ -301,6 +311,7 @@ mod tests {
     use crate::kind::PackageFormat;
     use crate::net::fake::FakeHttp;
     use crate::net::NetError;
+    use crate::signature::testing::Signer;
     use crate::sums;
     use crate::system::fake::Script;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -317,18 +328,25 @@ mod tests {
         dir
     }
 
-    /// A network that has release alpha.4 with its package and checksums.
+    /// Beckon's release key, as far as these tests are concerned.
+    fn signer() -> Signer {
+        Signer::new(1)
+    }
+
+    /// A network that has release alpha.4 with its package and its checksums, signed.
     fn network(body: &[u8]) -> FakeHttp {
         let base = "https://github.com/omsingh02/beckon/releases/download/v2.0.0-alpha.4";
+        let listed = format!(
+            "{}  {ASSET}\n",
+            sums::to_hex(&sums::hash_reader(BODY).unwrap())
+        );
         FakeHttp::default()
             .with(LIST, crate::release::feed_of(&["v2.0.0-alpha.4"]))
             .with(
-                &format!("{base}/SHA256SUMS"),
-                format!(
-                    "{}  {ASSET}\n",
-                    sums::to_hex(&sums::hash_reader(BODY).unwrap())
-                ),
+                &format!("{base}/SHA256SUMS.minisig"),
+                signer().sign(&listed),
             )
+            .with(&format!("{base}/SHA256SUMS"), listed)
             .with(&format!("{base}/{ASSET}"), body)
     }
 
@@ -353,6 +371,7 @@ mod tests {
                 list_url: LIST.into(),
                 ..Source::github()
             },
+            trust: signer().trust(),
             folder: folder.clone(),
             autostart: Arc::new(|| true),
             on_restart: Arc::new(move || flag.store(true, Ordering::SeqCst)),

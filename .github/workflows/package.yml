@@ -322,6 +322,20 @@ jobs:
           (cd "$RUNNER_TEMP/nfpm" && sha256sum --check --ignore-missing checksums.txt && tar -xzf "$ASSET")
           echo "$RUNNER_TEMP/nfpm" >> "$GITHUB_PATH"
 
+      # The installer test signs a stand-in release, so it needs minisign, which Ubuntu 22.04 does not package. This is the
+      # author's static build, pinned by hash; its signature was checked against the author's public key
+      # (RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3) when the hash was taken.
+      - name: Install minisign
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=2.0.1
+          ASSET="minisign-${VERSION}-linux.tar.gz"
+          mkdir -p "$RUNNER_TEMP/minisign"
+          gh release download "$VERSION" --repo jedisct1/minisign --pattern "$ASSET" --dir "$RUNNER_TEMP/minisign"
+          (cd "$RUNNER_TEMP/minisign" && echo "a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d  $ASSET" | sha256sum --check && tar -xzf "$ASSET")
+          echo "$RUNNER_TEMP/minisign/minisign-linux/x86_64" >> "$GITHUB_PATH"
+
       - name: Package
         run: |
           mkdir -p dist

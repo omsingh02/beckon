@@ -201,6 +201,16 @@ jobs:
           gh attestation verify beckon-android.apk --repo ${{ github.repository }}
           ```
 
+          `SHA256SUMS` is itself signed with Beckon's release key, which is kept off GitHub, so that nobody who can
+          change a file on this page can change its checksum to match. To check that with
+          [minisign](https://jedisct1.github.io/minisign/):
+
+          ```
+          EOF
+            echo "minisign -Vm SHA256SUMS -P $(sed -n 2p crates/beckon-update/release-key.pub)"
+            cat <<'EOF'
+          ```
+
           Setup instructions are in the [README](https://github.com/${{ github.repository }}#quick-start).
           EOF
           } >> release-notes.md
@@ -214,4 +224,8 @@ jobs:
           body_path: release-notes.md
           generate_release_notes: true
           prerelease: ${{ contains(env.TAG, '-') }}
+          # A draft: nobody can download it and no copy of Beckon can see it. It becomes the release when its
+          # SHA256SUMS is signed with the release key, which is not on GitHub: scripts/release.sh does that on the
+          # owner's computer (scripts/sign-release.sh), and publishes it.
+          draft: true
           files: release-assets/*
