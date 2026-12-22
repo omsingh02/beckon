@@ -10,6 +10,8 @@ mod macos_plan;
 pub(crate) mod process;
 #[cfg(windows)]
 mod windows;
+#[cfg(any(windows, test))]
+mod windows_plan;
 
 use crate::access::{AllowError, Block};
 use crate::backend::{InputBackend, Result};

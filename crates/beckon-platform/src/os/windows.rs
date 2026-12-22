@@ -1,5 +1,6 @@
 //! Windows input injection through `SendInput`.
 
+use super::windows_plan::{plan_text, TextStroke};
 use crate::backend::{InputBackend, PlatformError, Result};
 use crate::keymap::modifier_usages;
 use beckon_protocol::{MediaAction, MouseButtonKind, SystemAction, VolumeDirection};
@@ -296,13 +297,17 @@ impl InputBackend for WindowsInput {
     }
 
     fn text(&mut self, text: &str) -> Result<()> {
-        // Every UTF-16 code unit goes down and up as a Unicode keystroke, all in
-        // one call ("SendInput inserts events serially"), which avoids 2N kernel
-        // transitions. Surrogate pairs are sent unit by unit, as Windows expects.
+        // All in one call ("SendInput inserts events serially"), which avoids a
+        // kernel transition per key. Surrogate pairs are sent unit by unit, as
+        // Windows expects.
         let mut inputs: Vec<INPUT> = Vec::with_capacity(text.len() * 2);
-        for unit in text.encode_utf16() {
-            inputs.push(unicode_input(unit, 0));
-            inputs.push(unicode_input(unit, KEYEVENTF_KEYUP));
+        for stroke in plan_text(text) {
+            inputs.extend(match stroke {
+                TextStroke::Key(vk) => [key_input(vk, 0), key_input(vk, KEYEVENTF_KEYUP)],
+                TextStroke::Unit(unit) => {
+                    [unicode_input(unit, 0), unicode_input(unit, KEYEVENTF_KEYUP)]
+                }
+            });
         }
         send_inputs(&mut inputs, "text")
     }
