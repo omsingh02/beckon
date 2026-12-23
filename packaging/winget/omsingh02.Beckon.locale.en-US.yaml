@@ -13,7 +13,7 @@ License: MIT
 LicenseUrl: https://github.com/omsingh02/beckon/blob/main/LICENSE
 Copyright: Copyright (c) Om Singh
 ShortDescription: Use your Android phone as a trackpad, keyboard and media remote for this computer.
-Description: Beckon turns an Android phone into a wireless trackpad, keyboard and media remote for a Windows, Linux or macOS computer, over a local Wi-Fi network or Bluetooth. This is the program for the PC. It sits in the tray and shows a QR code that a phone scans to pair. Everything is end-to-end encrypted, and nothing is sent to any server.
+Description: Beckon turns an Android phone into a wireless trackpad, keyboard and media remote for a Windows, Linux or macOS computer, over a local Wi-Fi network or Bluetooth. This is the program for the PC. It sits in the tray and shows a QR code that a phone scans to pair. Wi-Fi traffic is end-to-end encrypted, and nothing is sent to any server.
 Moniker: beckon
 Tags:
   - android
