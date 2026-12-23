@@ -9,7 +9,7 @@ Beckon (formerly Telepad)
 
 **Your phone as a trackpad and keyboard for your computer.**
 
-Windows, Linux and macOS, over Wi-Fi or Bluetooth. Open source, end-to-end encrypted, no account.
+Windows, Linux and macOS, over Wi-Fi or Bluetooth. Open source, no account. End-to-end encrypted over Wi-Fi.
 
 [**Website**](https://beckon.omsingh.me) •
 [**Download**](https://github.com/omsingh02/beckon/releases) •
@@ -46,7 +46,7 @@ Windows, Linux and macOS, over Wi-Fi or Bluetooth. Open source, end-to-end encry
 ## Overview
 
 Beckon consists of two components:
-1. **Android Client** (Kotlin / Jetpack Compose): turns touches, key presses and button taps into mouse, keyboard and media input, and sends them over encrypted UDP or Bluetooth.
+1. **Android Client** (Kotlin / Jetpack Compose): turns touches, key presses and button taps into mouse, keyboard and media input, and sends them over encrypted UDP (Wi-Fi) or Bluetooth HID.
 2. **Desktop app** (Rust): it sits in the tray (the menu bar on a Mac) and starts when you sign in. It shows the QR code you pair a phone with, receives the packets, decrypts them, and injects mouse and keyboard events into the desktop through the native input API of each platform: Win32 `SendInput` on Windows, `/dev/uinput` on Linux, and CoreGraphics on macOS. The same server is also available as `beckon-server`, a console program for PCs without a desktop and for people who like a terminal.
 
 ### Connection Modes
