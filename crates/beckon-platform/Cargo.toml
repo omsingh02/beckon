@@ -18,7 +18,7 @@ dirs = "7"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-nix = { version = "0.31", default-features = false, features = ["ioctl"] }
+nix = { version = "0.32", default-features = false, features = ["ioctl"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
