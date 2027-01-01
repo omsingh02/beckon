@@ -53,7 +53,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       # The desktop programs ship with the licenses of the libraries inside them, which come from Cargo.lock.
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-about@0.9.2
       - name: Check the third-party license notice is current
@@ -216,7 +216,7 @@ jobs:
           } >> release-notes.md
 
       - name: Create or Update GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ steps.meta.outputs.commit_sha }}
