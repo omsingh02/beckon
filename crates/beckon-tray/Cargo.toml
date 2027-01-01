@@ -33,7 +33,7 @@ open = "5"
 # Linux: the tray icon speaks D-Bus (StatusNotifierItem) directly, so nothing but the
 # kernel's and the desktop's own services is needed, and no GTK.
 [target.'cfg(target_os = "linux")'.dependencies]
-ksni = "0.3"
+ksni = "0.4"
 
 # Windows and macOS: the tray icon and the loop that serves it.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
